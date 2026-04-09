@@ -1,0 +1,113 @@
+import RPi.GPIO as GPIO
+import time
+import requests
+from datetime import datetime
+
+GPIO.setmode(GPIO.BCM)
+
+# Pins
+PIR = 17
+TRIG = 23
+ECHO = 24
+RED = 18
+GREEN = 21
+BUZZER = 22
+BUTTON = 27
+
+GPIO.setup(PIR, GPIO.IN)
+GPIO.setup(TRIG, GPIO.OUT)
+GPIO.setup(ECHO, GPIO.IN)
+GPIO.setup(RED, GPIO.OUT)
+GPIO.setup(GREEN, GPIO.OUT)
+GPIO.setup(BUZZER, GPIO.OUT)
+GPIO.setup(BUTTON, GPIO.IN, pull_up_down=GPIO.PUD_DOWN)
+
+# Your ThingSpeak API Key
+API_KEY = "WODR83SOWASS0PJE"
+
+def get_distance():
+    GPIO.output(TRIG, True)
+    time.sleep(0.00001)
+    GPIO.output(TRIG, False)
+
+    start = time.time()
+    end = time.time()
+
+    while GPIO.input(ECHO) == 0:
+        start = time.time()
+
+    while GPIO.input(ECHO) == 1:
+        end = time.time()
+
+    distance = (end - start) * 17150
+    return round(distance, 2)
+
+def send_to_thingspeak(distance, status, timestamp):
+    url = f"https://api.thingspeak.com/update?api_key={API_KEY}&field1={distance}&field2={status}&field3={timestamp}"
+    try:
+        requests.get(url)
+        print("Uploaded:", distance, status, timestamp)
+    except:
+        print("Upload failed")
+
+try:
+    while True:
+        motion = GPIO.input(PIR)
+        button = GPIO.input(BUTTON)
+
+        if motion:
+            print("Motion detected")
+
+            dist = get_distance()
+            current_time = datetime.now().strftime("%H:%M:%S")
+
+            print("Distance:", dist, "| Time:", current_time)
+
+            if dist < 20:
+                print("⚠️ TOO CLOSE!")
+
+                GPIO.output(RED, True)
+                GPIO.output(GREEN, False)
+                GPIO.output(BUZZER, True)
+
+                send_to_thingspeak(dist, 2, current_time)
+
+            else:
+                print("Safe distance")
+
+                GPIO.output(RED, False)
+                GPIO.output(GREEN, True)
+                GPIO.output(BUZZER, False)
+
+                send_to_thingspeak(dist, 1, current_time)
+
+            time.sleep(2)
+
+        else:
+            GPIO.output(RED, False)
+            GPIO.output(GREEN, False)
+            GPIO.output(BUZZER, False)
+
+        if button:
+            print("Manual Check")
+
+            dist = get_distance()
+            current_time = datetime.now().strftime("%H:%M:%S")
+
+            if dist < 20:
+                GPIO.output(RED, True)
+                GPIO.output(GREEN, False)
+                GPIO.output(BUZZER, True)
+                send_to_thingspeak(dist, 2, current_time)
+            else:
+                GPIO.output(RED, False)
+                GPIO.output(GREEN, True)
+                GPIO.output(BUZZER, False)
+                send_to_thingspeak(dist, 1, current_time)
+
+            time.sleep(2)
+
+        time.sleep(0.5)
+
+except KeyboardInterrupt:
+    GPIO.cleanup()
